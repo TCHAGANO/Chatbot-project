@@ -1,0 +1,23 @@
+{
+    "titre": "clints de la base",
+    "date": "2026-07-05 00:49",
+    "messages": [
+        {
+            "role": "user",
+            "content": "clints de la base"
+        },
+        {
+            "role": "assistant",
+            "content": "Le nombre de clients sera indiqué ci‑dessous.",
+            "is_sql": true,
+            "query_sql": "SELECT COUNT(DISTINCT cl.id_client) AS nb_clients FROM clients cl",
+            "df_resultat": [
+                {
+                    "nb_clients": 5001
+                }
+            ],
+            "analytics_text": "⚡ Requête exécutée en 0.472s (LLM: 3.60s).",
+            "status_ok": true
+        }
+    ]
+}

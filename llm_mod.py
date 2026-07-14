@@ -2,7 +2,7 @@ import streamlit as st
 import json
 from openai import OpenAI
 from prompts import PROMPT_SYSTEME
-
+#  Bahissou-TCHAGNAO devpro
 def generer_requete_sql(messages_historique):
     """
     Analyse l'historique de discussion avec le modèle via l'API de Groq

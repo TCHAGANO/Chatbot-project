@@ -1,0 +1,45 @@
+{
+    "titre": "est ce que tu est un humain ?",
+    "date": "2026-07-05 00:45",
+    "messages": [
+        {
+            "role": "user",
+            "content": "est ce que tu est un humain ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Erreur technique : Connection error.",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ Analyse complétée (LLM: 4.89s).",
+            "status_ok": true
+        },
+        {
+            "role": "user",
+            "content": "clints de la base"
+        },
+        {
+            "role": "assistant",
+            "content": "Erreur technique : Connection error.",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ Analyse complétée (LLM: 2.50s).",
+            "status_ok": true
+        },
+        {
+            "role": "user",
+            "content": "commandes"
+        },
+        {
+            "role": "assistant",
+            "content": "Erreur technique : Connection error.",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ Analyse complétée (LLM: 2.44s).",
+            "status_ok": true
+        }
+    ]
+}

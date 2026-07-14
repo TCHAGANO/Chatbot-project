@@ -1,0 +1,38 @@
+{
+    "titre": "est ce que les clients en fran...",
+    "date": "2026-07-14 11:30",
+    "messages": [
+        {
+            "role": "user",
+            "content": "est ce que les clients en france depensent moins que les clients aux etats unies ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Erreur technique : Connection error.",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ Analyse complétée (LLM: 49.80s).",
+            "status_ok": true
+        },
+        {
+            "role": "user",
+            "content": "est ce que les clients en france depensent plus que les clients aux etats unies ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Comparaison des dépenses totales entre la France et les États‑Unis.",
+            "is_sql": true,
+            "query_sql": "WITH france AS ( SELECT COALESCE(SUM(v.montant_ventes),0) AS total_france FROM ventes v JOIN commandes c ON v.id_commande=c.id_commande JOIN clients cl ON c.id_client=cl.id_client WHERE cl.code_iso_client = '33' ), usa AS ( SELECT COALESCE(SUM(v.montant_ventes),0) AS total_usa FROM ventes v JOIN commandes c ON v.id_commande=c.id_commande JOIN clients cl ON c.id_client=cl.id_client WHERE cl.code_iso_client = '1' ) SELECT ROUND(fr.total_france::numeric,2) AS total_france, ROUND(us.total_usa::numeric,2) AS total_usa, CASE WHEN fr.total_france > us.total_usa THEN 'Oui' ELSE 'Non' END AS comparaison FROM france fr, usa us",
+            "df_resultat": [
+                {
+                    "total_france": 73234341.99,
+                    "total_usa": 113151500.52,
+                    "comparaison": "Non"
+                }
+            ],
+            "analytics_text": "⚡ Requête exécutée en 0.451s (LLM: 5.76s).",
+            "status_ok": true
+        }
+    ]
+}

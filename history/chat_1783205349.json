@@ -1,0 +1,19 @@
+{
+    "titre": "Bonjour",
+    "date": "2026-07-05 00:49",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Bonjour"
+        },
+        {
+            "role": "assistant",
+            "content": "Pouvez-vous préciser votre demande ? (période, produit, pays, etc.)",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ Analyse complétée (LLM: 2.46s).",
+            "status_ok": true
+        }
+    ]
+}
