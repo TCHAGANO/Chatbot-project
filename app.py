@@ -1,8 +1,8 @@
-# Fichier situé à la racine : C:\Users\Bahissou TCHAGNAO\Desktop\Chatbot_project\Chatbot_data_science\app.py
-
 from decimal import Decimal
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 import hashlib
+import hmac
 import re
 import streamlit as st
 import pandas as pd
@@ -13,13 +13,17 @@ import json
 from datetime import datetime
 
 from database_connexion import initialiser_connexion
-from llm import generer_requete_sql  # Assure-toi d'importer une fonction de chat secondaire si disponible, sinon on utilise le client LLM standard
+from llm import generer_requete_sql, generer_commentaire_final
 from sql_security import valider_requete_sql
+
+
+class RequeteSQLInvalide(Exception):
+    """Levée quand valider_requete_sql() rejette la requête générée par le LLM."""
+    pass
 
 # ==================== CONFIGURATION ====================
 st.set_page_config(page_title="Assistant IA - Business Intelligence", page_icon="🤖", layout="wide")
 
-# Dossier d'historique
 HISTORY_DIR = "history"
 if not os.path.exists(HISTORY_DIR):
     os.makedirs(HISTORY_DIR)
@@ -112,6 +116,9 @@ st.markdown("""
 
 # ==================== CONNEXION À LA BASE ====================
 engine = initialiser_connexion()
+if engine is None:
+    st.error("❌ Impossible de se connecter à la base de données. Vérifie ta configuration (secrets.toml ou database_connexion.py) puis relance l'application.")
+    st.stop()
 
 # ==================== ÉTAT DE LA SESSION ====================
 if "messages" not in st.session_state:
@@ -122,6 +129,8 @@ if "current_chat_id" not in st.session_state:
     st.session_state.current_chat_id = f"chat_{int(time.time())}"
 if "sql_cache" not in st.session_state:
     st.session_state.sql_cache = {}
+if "chat_a_supprimer" not in st.session_state:
+    st.session_state.chat_a_supprimer = None
 
 # Navigation
 if "show_all_messages" not in st.session_state:
@@ -142,6 +151,7 @@ def serialiseur_json_personnalise(obj):
         return list(obj)
     raise TypeError(f"Type {obj.__class__.__name__} non sérialisable")
 
+
 def deduplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
     cols = list(df.columns)
     seen = {}
@@ -155,6 +165,96 @@ def deduplicate_columns(df: pd.DataFrame) -> pd.DataFrame:
             new_cols.append(f"{col}_{seen[col]}")
     df.columns = new_cols
     return df
+
+
+def convertir_decimals_en_float(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    psycopg2 renvoie les colonnes PostgreSQL de type `numeric` sous forme d'objets Decimal.
+    Pandas les stocke alors en dtype 'object', ce qui les rend invisibles pour
+    select_dtypes(include=['number']) — d'où les graphiques qui disent "pas d'indicateur
+    numérique exploitable" alors qu'une colonne numérique est bien présente.
+    On convertit donc explicitement chaque colonne Decimal en float64.
+    """
+    for col in df.columns:
+        if df[col].apply(lambda x: isinstance(x, Decimal)).any():
+            df[col] = df[col].apply(lambda x: float(x) if isinstance(x, Decimal) else x)
+    return df
+
+
+def _colonnes_temporelles(df: pd.DataFrame) -> list:
+    """Colonnes qui représentent une notion de temps (peuvent être numériques : année, mois...)."""
+    return [c for c in df.columns if any(mot in c.lower() for mot in ('date', 'annee', 'année', 'mois', 'jour'))]
+
+
+def _colonne_valeur_numerique(df: pd.DataFrame, colonnes_temporelles: list):
+    """
+    Première colonne numérique qui n'est PAS une colonne temporelle, sinon collision
+    (ex: "annee" choisie à la fois comme index et comme valeur -> KeyError après set_index).
+    """
+    colonnes_num = [c for c in df.select_dtypes(include=['number']).columns if c not in colonnes_temporelles]
+    return colonnes_num[0] if colonnes_num else None
+
+
+def _construire_axe_temporel_trie(df: pd.DataFrame, colonnes_temporelles: list):
+    """
+    Construit un axe chronologique trié pour le graphique en ligne.
+    Cas fréquent : "annee" + "mois" en colonnes séparées -> combine en un axe unique
+    et trie, sinon les mois de plusieurs années se chevaucheraient sur le graphique.
+    Renvoie (dataframe_trie, nom_colonne_axe).
+    """
+    df_tri = df.copy()
+    col_annee = next((c for c in colonnes_temporelles if 'annee' in c.lower() or 'année' in c.lower()), None)
+    col_mois = next((c for c in colonnes_temporelles if 'mois' in c.lower()), None)
+
+    if col_annee and col_mois:
+        df_tri = df_tri.sort_values([col_annee, col_mois])
+        df_tri["periode"] = (
+            df_tri[col_annee].astype(int).astype(str) + "-" +
+            df_tri[col_mois].astype(int).astype(str).str.zfill(2)
+        )
+        return df_tri, "periode"
+
+    col_axe = colonnes_temporelles[0]
+    df_tri = df_tri.sort_values(col_axe)
+    return df_tri, col_axe
+
+
+def afficher_graphique_auto(df: pd.DataFrame, type_graphique: str):
+    """
+    Affiche automatiquement un graphique simple quand generer_requete_sql() a jugé
+    que la question s'y prêtait ("bar" ou "line"). Ne fait rien si les données ne
+    permettent pas un graphique exploitable (valeur unique, pas de colonne numérique).
+    """
+    if type_graphique not in ("bar", "line"):
+        return
+    if df is None or df.empty or df.shape == (1, 1):
+        return
+
+    colonnes_temporelles = _colonnes_temporelles(df)
+    col_val = _colonne_valeur_numerique(df, colonnes_temporelles)
+    if col_val is None:
+        return
+
+    if type_graphique == "line" and colonnes_temporelles:
+        df_tri, col_axe = _construire_axe_temporel_trie(df, colonnes_temporelles)
+        st.line_chart(df_tri.set_index(col_axe)[col_val])
+
+    elif type_graphique == "bar":
+        autres_colonnes = [c for c in df.columns if c != col_val]
+        if autres_colonnes:
+            st.bar_chart(df.set_index(autres_colonnes[0])[col_val])
+
+
+def nettoyer_sql_final(query: str) -> str:
+    """
+    Filet de sécurité supplémentaire, en plus de valider_requete_sql :
+    ne garde que la première instruction si plusieurs sont empilées via ';'.
+    """
+    query = query.strip().rstrip(";")
+    if ";" in query:
+        query = query.split(";")[0].strip()
+    return query
+
 
 def sauvegarder_discussion_actuelle(titre_personnalise=None):
     if not st.session_state.messages:
@@ -182,8 +282,12 @@ def sauvegarder_discussion_actuelle(titre_personnalise=None):
         "date": datetime.now().strftime("%Y-%m-%d %H:%M"),
         "messages": messages_serialisables
     }
-    with open(filepath, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=4, default=serialiseur_json_personnalise)
+    try:
+        with open(filepath, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=4, default=serialiseur_json_personnalise)
+    except OSError as e:
+        st.warning(f"⚠️ La discussion n'a pas pu être sauvegardée sur disque : {e}")
+
 
 def charger_discussion(chat_id):
     filepath = os.path.join(HISTORY_DIR, f"{chat_id}.json")
@@ -201,6 +305,7 @@ def charger_discussion(chat_id):
         st.session_state.show_all_messages = True
         st.session_state.message_index = -1
 
+
 @st.dialog("🚪 Confirmer la fermeture")
 def modal_quitter():
     st.write("Voulez-vous vraiment clore cette session ? Elle sera archivée dans l'historique.")
@@ -216,6 +321,7 @@ def modal_quitter():
             st.session_state.current_chat_id = f"chat_{int(time.time())}"
             st.session_state.application_active = False
             st.rerun()
+
 
 @st.dialog("⚠️ Confirmer la suppression définitive")
 def dialog_supprimer_tout():
@@ -234,6 +340,25 @@ def dialog_supprimer_tout():
             st.session_state.current_chat_id = f"chat_{int(time.time())}"
             st.rerun()
 
+
+@st.dialog("🗑 Supprimer cette discussion ?")
+def dialog_supprimer_une_discussion(chat_id, titre):
+    st.write(f"Supprimer définitivement **{titre}** ? Cette action est irréversible.")
+    col1, col2 = st.columns(2)
+    with col1:
+        if st.button("❌ Annuler", use_container_width=True, key=f"annuler_del_{chat_id}"):
+            st.session_state.chat_a_supprimer = None
+            st.rerun()
+    with col2:
+        if st.button("🗑️ Confirmer", type="primary", use_container_width=True, key=f"confirm_del_{chat_id}"):
+            filepath = os.path.join(HISTORY_DIR, f"{chat_id}.json")
+            if os.path.exists(filepath):
+                os.remove(filepath)
+            st.cache_data.clear()
+            st.session_state.chat_a_supprimer = None
+            st.rerun()
+
+
 # ==================== CACHE DE L'HISTORIQUE ====================
 @st.cache_data(ttl=60)
 def get_all_chats_cached():
@@ -250,6 +375,7 @@ def get_all_chats_cached():
         except Exception:
             pass
     return sorted(chats, key=lambda x: x["date"], reverse=True)
+
 
 # ==================== SIDEBAR ====================
 with st.sidebar:
@@ -313,9 +439,7 @@ with st.sidebar:
                     st.rerun()
             with col2:
                 if st.button("🗑", key=f"del_{chat['id']}", help="Supprimer cette discussion"):
-                    os.remove(os.path.join(HISTORY_DIR, f"{chat['id']}.json"))
-                    st.cache_data.clear()
-                    st.rerun()
+                    dialog_supprimer_une_discussion(chat["id"], chat["titre"])
         if nb_total > MAX_HISTORY:
             st.caption(f"{nb_total} discussions au total. Seules les {MAX_HISTORY} plus récentes sont affichées.")
     else:
@@ -333,14 +457,17 @@ with st.sidebar:
     st.markdown("---")
     with st.expander("🔐 Administration des clients", expanded=False):
         admin_password = st.text_input("Mot de passe admin", type="password", key="admin_pass")
-        
+
         access_granted = False
         try:
-            if admin_password == st.secrets["ADMIN_PASSWORD"]:
-                st.success("✅ Accès autorisé")
-                access_granted = True
-            elif admin_password:
-                st.warning("⛔ Accès refusé.")
+            mot_de_passe_attendu = st.secrets["ADMIN_PASSWORD"]
+            if admin_password:
+                # Comparaison à temps constant pour limiter les attaques par timing
+                if hmac.compare_digest(admin_password, mot_de_passe_attendu):
+                    st.success("✅ Accès autorisé")
+                    access_granted = True
+                else:
+                    st.warning("⛔ Accès refusé.")
         except KeyError:
             st.error("❌ Mot de passe admin non configuré. Ajoute ADMIN_PASSWORD dans secrets.toml.")
 
@@ -369,6 +496,7 @@ with st.sidebar:
                                     {"nom": nom, "age": age, "sexe": sexe, "ville": ville, "pays": pays, "code_iso": code_iso.upper()}
                                 )
                             st.success(f"✅ Client '{nom}' ajouté !")
+                            st.session_state.sql_cache = {}  # le cache SQL peut être obsolète après cet ajout
                             time.sleep(1)
                             st.rerun()
                         except Exception as e:
@@ -379,7 +507,7 @@ with st.sidebar:
             # Suppression
             st.subheader("🗑️ Supprimer un client")
             with engine.connect() as conn:
-                clients_df = pd.read_sql("SELECT id_client, nom_client FROM clients ORDER BY nom_client", conn)
+                clients_df = pd.read_sql(text("SELECT id_client, nom_client FROM clients ORDER BY nom_client"), conn)
             if clients_df.empty:
                 st.info("Aucun client dans la base.")
             else:
@@ -395,10 +523,16 @@ with st.sidebar:
                             else:
                                 conn.execute(text("DELETE FROM clients WHERE id_client = :id"), {"id": client_id})
                                 st.success(f"✅ Client '{selected_name}' supprimé !")
+                                st.session_state.sql_cache = {}  # idem : le cache peut être obsolète
                                 time.sleep(1)
                                 st.rerun()
                     except Exception as e:
                         st.error(f"❌ Erreur : {e}")
+
+            st.markdown("---")
+            if st.button("🧹 Vider le cache des requêtes SQL", use_container_width=True):
+                st.session_state.sql_cache = {}
+                st.success("Cache vidé.")
 
 # ==================== FONCTION D'AFFICHAGE D'UN MESSAGE ====================
 def afficher_message(msg):
@@ -408,10 +542,14 @@ def afficher_message(msg):
     elif msg["role"] == "assistant":
         statut_avatar = "🔵" if msg.get("status_ok", True) else "🔴"
         with st.chat_message("assistant", avatar=statut_avatar):
-            # Affichage de la réponse rédigée en texte naturel par l'IA
             st.markdown(msg["content"])
-            
+
             if msg.get("is_sql", True) and msg.get("df_resultat") is not None:
+                df_pour_graphique = msg["df_resultat"]
+                if isinstance(df_pour_graphique, list):
+                    df_pour_graphique = pd.DataFrame(df_pour_graphique)
+                afficher_graphique_auto(df_pour_graphique, msg.get("graphique_auto", "aucun"))
+
                 tab1, tab2, tab3, tab4 = st.tabs(["📊 Résultats", "🗄 Code SQL", "🤖 Métriques IA", "📈 Visualisation Graphique"])
                 with tab1:
                     df = pd.DataFrame(msg["df_resultat"]) if isinstance(msg["df_resultat"], list) else msg["df_resultat"]
@@ -420,30 +558,26 @@ def afficher_message(msg):
                     elif df.shape == (1, 1):
                         valeur_brute = df.iloc[0, 0]
                         nom_colonne = df.columns[0].replace('_', ' ').title()
-                        # ✅ Correction : Vérifier si la valeur est None ou NaN
                         if valeur_brute is None or (isinstance(valeur_brute, float) and pd.isna(valeur_brute)):
                             st.metric(label=f"🔢 {nom_colonne}", value="Aucune donnée")
                         else:
-                            # ✅ Formatage sécurisé selon le type
                             if isinstance(valeur_brute, float):
-                                # Si c'est un montant financier, afficher avec 2 décimales
                                 if any(x in df.columns[0].lower() for x in ['montant', 'profit', 'prix', 'ventes', 'ca', 'chiffre_affaires']):
                                     st.metric(label=f"💰 {nom_colonne}", value=f"{valeur_brute:,.2f} €")
                                 else:
                                     st.metric(label=f"🔢 {nom_colonne}", value=f"{valeur_brute:,.2f}")
                             else:
-                                # Pour les entiers ou autres types
                                 st.metric(label=f"🔢 {nom_colonne}", value=f"{valeur_brute:,}")
                     else:
                         st.dataframe(df, use_container_width=True)
                         csv_data = df.to_csv(index=False).encode('utf-8')
-                        #st.download_button(
-                           # label="📥 Extraire les données au format CSV",
-                           # data=csv_data,
-                           # file_name="extraction_bi_chatbot.csv",
-                           # mime="text/csv",
-                           # key=f"dl_{hash(str(msg))}"
-                       # )
+                        st.download_button(
+                            label="📥 Extraire les données au format CSV",
+                            data=csv_data,
+                            file_name="extraction_bi_chatbot.csv",
+                            mime="text/csv",
+                            key=f"dl_{hash(str(msg.get('query_sql')) + str(df.shape))}"
+                        )
                 with tab2:
                     st.code(msg.get("query_sql") or "Aucune requête SQL", language="sql")
                 with tab3:
@@ -452,25 +586,29 @@ def afficher_message(msg):
                     df = pd.DataFrame(msg["df_resultat"]) if isinstance(msg["df_resultat"], list) else msg["df_resultat"]
                     if df is not None and not df.empty and df.shape != (1, 1):
                         st.markdown("### 📊 Générateur Visuel à la Demande")
-                        if st.button("👁️ Générer l'analyse visuelle", key=f"btn_chart_{hash(str(msg))}"):
-                            colonnes_num = df.select_dtypes(include=['number']).columns
-                            if not colonnes_num.empty:
-                                col_val = colonnes_num[0]
-                                col_date = [c for c in df.columns if 'date' in c.lower() or 'annee' in c.lower() or 'mois' in c.lower()]
-                                if col_date:
+                        if st.button("👁️ Générer l'analyse visuelle", key=f"btn_chart_{hash(str(msg.get('query_sql')) + str(df.shape))}"):
+                            colonnes_temporelles = _colonnes_temporelles(df)
+                            col_val = _colonne_valeur_numerique(df, colonnes_temporelles)
+                            if col_val is not None:
+                                if colonnes_temporelles:
+                                    df_tri, col_axe = _construire_axe_temporel_trie(df, colonnes_temporelles)
                                     st.markdown(f"##### 📈 Évolution temporelle ({col_val})")
-                                    st.line_chart(df.set_index(col_date[0])[col_val])
-                                elif len(df.columns) > 1:
-                                    col_axe_x = [c for c in df.columns if c != col_val][0]
-                                    st.markdown(f"##### 📊 Analyse comparative par {col_axe_x.replace('_', ' ')}")
-                                    st.bar_chart(df.set_index(col_axe_x)[col_val])
+                                    st.line_chart(df_tri.set_index(col_axe)[col_val])
+                                else:
+                                    autres_colonnes = [c for c in df.columns if c != col_val]
+                                    if autres_colonnes:
+                                        col_axe_x = autres_colonnes[0]
+                                        st.markdown(f"##### 📊 Analyse comparative par {col_axe_x.replace('_', ' ')}")
+                                        st.bar_chart(df.set_index(col_axe_x)[col_val])
                             else:
                                 st.warning("Pas d'indicateur numérique exploitable.")
                     else:
                         st.info("Pas assez de données pour générer un graphique.")
             else:
                 if not msg.get("status_ok", True) and msg.get("analytics_text"):
-                    st.error(msg["analytics_text"])
+                    with st.expander("🔧 Détails techniques (usage développeur)"):
+                        st.caption(msg["analytics_text"])
+
 
 # ==================== AFFICHAGE DE LA DISCUSSION ====================
 messages = st.session_state.messages
@@ -489,7 +627,6 @@ if total > 0:
             st.session_state.message_index = -1
             st.rerun()
 
-    # Barre de navigation
     if total > 1:
         st.markdown("---")
         if st.session_state.show_all_messages:
@@ -543,7 +680,6 @@ if len(st.session_state.messages) == 0:
                 st.session_state.message_index = -1
                 st.rerun()
 
-    # CSS pour les boutons Bento
     st.markdown("""
     <style>
         .stButton > button {
@@ -620,29 +756,37 @@ if st.session_state.application_active:
 # ==================== TRAITEMENT DE L'ASSISTANT ====================
 if st.session_state.messages and st.session_state.messages[-1]["role"] == "user" and st.session_state.application_active:
     with st.chat_message("assistant", avatar="🔵"):
-        with st.spinner("🤖 Réflexion de l'assistant Groq..."):
+        with st.spinner("🤖 Analyse de la question..."):
             try:
+                derniere_question = st.session_state.messages[-1]["content"]
+
+                # ==================== ÉTAPE 1 : SQL (sans commentaire deviné) ====================
                 debut_llm = time.time()
-                reponse_structuree = generer_requete_sql(st.session_state.messages)
+                reponse_sql = generer_requete_sql(st.session_state.messages)
                 fin_llm = time.time()
 
-                if not isinstance(reponse_structuree, dict):
-                    raise Exception(f"Réponse inattendue du LLM : {type(reponse_structuree)}")
-
-                requete_sql = reponse_structuree.get("sql")
-                phrase_commentaire = reponse_structuree.get("commentaire", "Voici les résultats de votre recherche :")
+                requete_sql = reponse_sql.get("sql")
+                graphique_suggere = reponse_sql.get("graphique", "aucun")
+                commentaire_direct = reponse_sql.get("commentaire")
+                erreur_technique_llm = reponse_sql.get("_erreur_technique")
 
                 df_resultat = pd.DataFrame()
-                analytics_text = f"⚡ Analyse complétée (LLM: {(fin_llm - debut_llm):.2f}s)."
-                phrase_metier = phrase_commentaire
+                analytics_text = f"⚡ SQL généré en {(fin_llm - debut_llm):.2f}s."
+                phrase_metier = commentaire_direct or "Pouvez-vous préciser votre demande ?"
+                status_ok = True
+                graphique_final = "aucun"
 
-                if requete_sql:
-                    requete_sql = requete_sql.strip().rstrip(";")
+                if erreur_technique_llm:
+                    status_ok = False
+                    analytics_text = f"Erreur LLM (étape SQL) : {erreur_technique_llm}"
+
+                elif requete_sql:
+                    requete_sql = nettoyer_sql_final(requete_sql)
                     requete_sql = re.sub(r"\bmarque\s+LIKE\b", "marque ILIKE", requete_sql, flags=re.IGNORECASE)
 
                     valide, erreur_validation = valider_requete_sql(requete_sql)
                     if not valide:
-                        raise Exception(f"Validation SQL échouée : {erreur_validation}")
+                        raise RequeteSQLInvalide(erreur_validation)
 
                     mots_cles_agreg = ["SUM(", "COUNT(", "AVG(", "MIN(", "MAX("]
                     if "LIMIT" not in requete_sql.upper() and not any(x in requete_sql.upper() for x in mots_cles_agreg):
@@ -650,60 +794,84 @@ if st.session_state.messages and st.session_state.messages[-1]["role"] == "user"
 
                     debut_sql = time.time()
                     sql_hash = hashlib.md5(requete_sql.encode()).hexdigest()
-                    
+
                     if sql_hash in st.session_state.sql_cache:
                         df_resultat = st.session_state.sql_cache[sql_hash]
                         st.info("📦 Résultat récupéré depuis le cache.")
                     else:
-                        with engine.connect() as conn:
-                            result = conn.execute(text(requete_sql))
-                            cols = result.keys()
-                            rows = result.fetchall()
-                            df_resultat = pd.DataFrame(rows, columns=cols)
+                        try:
+                            with engine.connect() as conn:
+                                result = conn.execute(text(requete_sql))
+                                cols = result.keys()
+                                rows = result.fetchall()
+                                df_resultat = pd.DataFrame(rows, columns=cols)
+                        except SQLAlchemyError as e:
+                            raise SQLAlchemyError(str(getattr(e, "orig", e))) from e
                         df_resultat = deduplicate_columns(df_resultat)
+                        df_resultat = convertir_decimals_en_float(df_resultat)
                         st.session_state.sql_cache[sql_hash] = df_resultat
 
                     fin_sql = time.time()
+                    analytics_text = f"⚡ SQL exécuté en {(fin_sql - debut_sql):.3f}s (génération: {(fin_llm - debut_llm):.2f}s)."
 
-
-                 
-                    analytics_text = f"⚡ Requête exécutée en {(fin_sql - debut_sql):.3f}s (LLM: {(fin_llm - debut_llm):.2f}s)."
-
-                    # ✅ Génération de la réponse naturelle
-                    if not df_resultat.empty:
-                        if df_resultat.shape == (1, 1):
-                            valeur = df_resultat.iloc[0, 0]
-                            if valeur is None or (isinstance(valeur, float) and pd.isna(valeur)):
-                                phrase_metier = "Aucune donnée ne correspond à votre recherche."
-                            else:
-                                phrase_metier = phrase_commentaire
-                        else:
-                            phrase_metier = phrase_commentaire
+                    if df_resultat.empty:
+                        # Pas besoin d'un 2e appel LLM pour deviner un commentaire ici :
+                        # l'absence de données est un fait, pas une interprétation.
+                        phrase_metier = "D'après les données disponibles, il n'y a pas de réponse à cette question."
                     else:
-                        phrase_metier = "La requête a été exécutée avec succès, mais aucun résultat ne correspond à votre recherche."   
+                        # ==================== ÉTAPE 2 : commentaire basé sur les VRAIES données ====================
+                        debut_commentaire = time.time()
+                        reponse_commentaire = generer_commentaire_final(
+                            derniere_question, requete_sql, df_resultat.to_dict(orient="records")
+                        )
+                        fin_commentaire = time.time()
+                        phrase_metier = reponse_commentaire.get("commentaire", "Voici les résultats de votre recherche :")
+                        analytics_text += f" Commentaire généré en {(fin_commentaire - debut_commentaire):.2f}s."
+                        graphique_final = graphique_suggere
 
-                # ✅ AJOUT : Le message assistant est AJOUTÉ (pas écrasé)
                 st.session_state.messages.append({
                     "role": "assistant",
                     "content": phrase_metier,
-                    "is_sql": True if requete_sql else False,
+                    "is_sql": bool(requete_sql) and status_ok,
                     "query_sql": requete_sql,
                     "df_resultat": df_resultat,
                     "analytics_text": analytics_text,
-                    "status_ok": True
+                    "status_ok": status_ok,
+                    "graphique_auto": graphique_final,
+                })
+
+            except RequeteSQLInvalide as e:
+                st.session_state.messages.append({
+                    "role": "assistant",
+                    "content": "Désolé, je ne peux pas traiter cette question ainsi formulée. Pouvez-vous la reformuler autrement ?",
+                    "is_sql": False,
+                    "query_sql": requete_sql if 'requete_sql' in locals() else None,
+                    "df_resultat": None,
+                    "analytics_text": f"Requête bloquée par sql_security : {e}",
+                    "status_ok": False
+                })
+
+            except SQLAlchemyError as e:
+                st.session_state.messages.append({
+                    "role": "assistant",
+                    "content": "Désolé, je n'ai pas pu récupérer de réponse pour cette question à partir des données disponibles. Essayez de la reformuler différemment.",
+                    "is_sql": False,
+                    "query_sql": requete_sql if 'requete_sql' in locals() else None,
+                    "df_resultat": None,
+                    "analytics_text": f"Erreur d'exécution SQL : {e}",
+                    "status_ok": False
                 })
 
             except Exception as e:
-                # ✅ AJOUT : Le message d'erreur est AJOUTÉ
                 st.session_state.messages.append({
                     "role": "assistant",
-                    "content": "Désolé, je rencontre des difficultés techniques à traiter ou analyser cette demande.",
+                    "content": "Désolé, je rencontre des difficultés techniques à traiter cette demande. Pouvez-vous la reformuler ?",
                     "is_sql": False,
                     "query_sql": None,
                     "df_resultat": None,
-                    "analytics_text": f"Erreur : {str(e)}",
+                    "analytics_text": f"Erreur inattendue : {e}",
                     "status_ok": False
                 })
-            
+
             sauvegarder_discussion_actuelle()
             st.rerun()

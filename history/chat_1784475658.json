@@ -1,0 +1,130 @@
+{
+    "titre": "Quelles sont les 10 villes qui...",
+    "date": "2026-07-19 17:44",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Quelles sont les 10 villes qui génèrent le plus de chiffre d'affaires ?"
+        },
+        {
+            "role": "assistant",
+            "content": "La ville de Sanchez génère le plus de chiffre d'affaires avec 202 455 228,22 €, suivie de Berthelotnec avec 172 546 894,42 €. Les neuf autres villes se situent entre 910 260,00 € et 707 688,00 €.",
+            "is_sql": true,
+            "query_sql": "WITH rev AS ( SELECT c.ville_client AS ville, COALESCE(SUM(v.montant_ventes),0) AS chiffre_affaires FROM ventes v JOIN commandes co ON v.id_commande = co.id_commande JOIN clients c ON co.id_client = c.id_client GROUP BY c.ville_client ) SELECT ville, ROUND(chiffre_affaires::numeric,2) AS chiffre_affaires FROM rev ORDER BY chiffre_affaires DESC LIMIT 10",
+            "df_resultat": [
+                {
+                    "ville": "Sanchez",
+                    "chiffre_affaires": 202455228.22
+                },
+                {
+                    "ville": "Berthelotnec",
+                    "chiffre_affaires": 172546894.42
+                },
+                {
+                    "ville": "Costa",
+                    "chiffre_affaires": 910260.0
+                },
+                {
+                    "ville": "Dos Santos",
+                    "chiffre_affaires": 764491.29
+                },
+                {
+                    "ville": "Girard",
+                    "chiffre_affaires": 735732.69
+                },
+                {
+                    "ville": "Rodrigues",
+                    "chiffre_affaires": 726454.35
+                },
+                {
+                    "ville": "Michel",
+                    "chiffre_affaires": 719464.96
+                },
+                {
+                    "ville": "Roche",
+                    "chiffre_affaires": 718203.73
+                },
+                {
+                    "ville": "Leconte",
+                    "chiffre_affaires": 716511.46
+                },
+                {
+                    "ville": "Becker",
+                    "chiffre_affaires": 707688.0
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.609s (génération: 6.40s). Commentaire généré en 2.94s.",
+            "status_ok": true,
+            "graphique_auto": "bar"
+        },
+        {
+            "role": "user",
+            "content": "Quelles sont les 10 villes qui génèrent le plus de chiffre d'affaires  par ville magasin?"
+        },
+        {
+            "role": "assistant",
+            "content": "Lille génère le plus avec 128 597 599,10 €, suivi de Toulouse (127 472 881,96 €) et Lyon (126 114 713,88 €). Les sept dernières villes restent bien en dessous, la plus basse étant Gillesboeuf avec 2 387 095,75 €.",
+            "is_sql": true,
+            "query_sql": "SELECT m.ville_magasin AS ville, ROUND(COALESCE(SUM(v.montant_ventes),0)::numeric,2) AS chiffre_affaires FROM ventes v JOIN commandes c ON v.id_commande = c.id_commande JOIN magasins m ON c.id_magasin = m.id_magasin GROUP BY m.ville_magasin ORDER BY chiffre_affaires DESC LIMIT 10",
+            "df_resultat": [
+                {
+                    "ville": "Lille",
+                    "chiffre_affaires": 128597599.1
+                },
+                {
+                    "ville": "Toulouse",
+                    "chiffre_affaires": 127472881.96
+                },
+                {
+                    "ville": "Lyon",
+                    "chiffre_affaires": 126114713.88
+                },
+                {
+                    "ville": "Marseille",
+                    "chiffre_affaires": 85538615.23
+                },
+                {
+                    "ville": "Bordeaux",
+                    "chiffre_affaires": 63891789.91
+                },
+                {
+                    "ville": "Paris",
+                    "chiffre_affaires": 43168905.27
+                },
+                {
+                    "ville": "Duboisnec",
+                    "chiffre_affaires": 2484465.55
+                },
+                {
+                    "ville": "Chauveauboeuf",
+                    "chiffre_affaires": 2395845.71
+                },
+                {
+                    "ville": "Charriernec",
+                    "chiffre_affaires": 2389359.0
+                },
+                {
+                    "ville": "Gillesboeuf",
+                    "chiffre_affaires": 2387095.75
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.367s (génération: 2.17s). Commentaire généré en 2.37s.",
+            "status_ok": true,
+            "graphique_auto": "bar"
+        },
+        {
+            "role": "user",
+            "content": "évolution du chiffre d'affaire par mois sur les deux dernières années"
+        },
+        {
+            "role": "assistant",
+            "content": "D'après les données disponibles, il n'y a pas de réponse à cette question.",
+            "is_sql": true,
+            "query_sql": "WITH ca_mensuel AS (SELECT TO_CHAR(date_trunc('month', c.date_commande), 'YYYY-MM') AS mois, ROUND(COALESCE(SUM(v.montant_ventes),0)::numeric,2) AS chiffre_affaires FROM ventes v JOIN commandes c ON v.id_commande = c.id_commande WHERE EXTRACT(YEAR FROM c.date_commande) >= EXTRACT(YEAR FROM CURRENT_DATE) - 1 GROUP BY mois) SELECT mois, chiffre_affaires FROM ca_mensuel ORDER BY mois",
+            "df_resultat": [],
+            "analytics_text": "⚡ SQL exécuté en 0.247s (génération: 3.33s).",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        }
+    ]
+}

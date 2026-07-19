@@ -1,0 +1,75 @@
+{
+    "titre": "Quelles sont les 10 villes qui...",
+    "date": "2026-07-19 17:27",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Quelles sont les 10 villes qui génèrent le plus de chiffre d'affaires ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Pouvez-vous préciser si vous souhaitez le chiffre d'affaires par ville du client ou par ville du magasin ?",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ SQL généré en 2.68s.",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        },
+        {
+            "role": "user",
+            "content": "par ville magasin"
+        },
+        {
+            "role": "assistant",
+            "content": "Oui, les villes qui génèrent le plus de chiffre d'affaires sont Lille avec 128597599.10 €, suivi de très près par Toulouse (127472881.96 €) et Lyon (126114713.88 €) ; les autres villes du top‑10 sont Marseille (85538615.23 €), Bordeaux (63891789.91 €), Paris (43168905.27 €) et quatre petites villes autour de 2,4 M€ chacune.",
+            "is_sql": true,
+            "query_sql": "SELECT m.ville_magasin AS ville, ROUND(COALESCE(SUM(v.montant_ventes),0)::numeric,2) AS chiffre_affaires FROM ventes v JOIN commandes c ON v.id_commande = c.id_commande JOIN magasins m ON c.id_magasin = m.id_magasin GROUP BY m.ville_magasin ORDER BY chiffre_affaires DESC LIMIT 10",
+            "df_resultat": [
+                {
+                    "ville": "Lille",
+                    "chiffre_affaires": 128597599.1
+                },
+                {
+                    "ville": "Toulouse",
+                    "chiffre_affaires": 127472881.96
+                },
+                {
+                    "ville": "Lyon",
+                    "chiffre_affaires": 126114713.88
+                },
+                {
+                    "ville": "Marseille",
+                    "chiffre_affaires": 85538615.23
+                },
+                {
+                    "ville": "Bordeaux",
+                    "chiffre_affaires": 63891789.91
+                },
+                {
+                    "ville": "Paris",
+                    "chiffre_affaires": 43168905.27
+                },
+                {
+                    "ville": "Duboisnec",
+                    "chiffre_affaires": 2484465.55
+                },
+                {
+                    "ville": "Chauveauboeuf",
+                    "chiffre_affaires": 2395845.71
+                },
+                {
+                    "ville": "Charriernec",
+                    "chiffre_affaires": 2389359.0
+                },
+                {
+                    "ville": "Gillesboeuf",
+                    "chiffre_affaires": 2387095.75
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.894s (génération: 4.22s). Commentaire généré en 3.37s.",
+            "status_ok": true,
+            "graphique_auto": "bar"
+        }
+    ]
+}

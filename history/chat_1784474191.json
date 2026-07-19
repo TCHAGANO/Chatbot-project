@@ -1,0 +1,230 @@
+{
+    "titre": "Session 1",
+    "date": "2026-07-19 17:26",
+    "messages": [
+        {
+            "role": "user",
+            "content": "Y a-t-il des clients en Corée du Sud ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Non, il n'y a aucun client en Corée du Sud dans la base.",
+            "is_sql": true,
+            "query_sql": "SELECT COALESCE(COUNT(DISTINCT cl.id_client),0) AS nb_clients FROM clients cl WHERE cl.code_iso_client = 'KR'",
+            "df_resultat": [
+                {
+                    "nb_clients": 0
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.179s (génération: 5.22s). Commentaire généré en 1.66s.",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        },
+        {
+            "role": "user",
+            "content": "\"Existe-t-il une relation entre les remises et le chiffre d'affaires ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Non, la corrélation est de -0,06, ce qui indique une relation très faible voire inexistante entre les remises et le chiffre d'affaires.",
+            "is_sql": true,
+            "query_sql": "SELECT ROUND(CORR(v.remise, v.montant_ventes)::numeric, 2) AS correlation FROM ventes v LIMIT 100",
+            "df_resultat": [
+                {
+                    "correlation": -0.06
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.296s (génération: 2.06s). Commentaire généré en 2.17s.",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        },
+        {
+            "role": "user",
+            "content": "\"Le prix de vente a-t-il un impact sur la quantité vendue ?\""
+        },
+        {
+            "role": "assistant",
+            "content": "Non, la corrélation entre le prix de vente et la quantité vendue est de 0,0, ce qui indique aucune relation détectée.",
+            "is_sql": true,
+            "query_sql": "SELECT ROUND(CORR(v.prix_unitaire, v.quantite)::numeric,2) AS correlation FROM ventes v LIMIT 100",
+            "df_resultat": [
+                {
+                    "correlation": 0.0
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.288s (génération: 1.66s). Commentaire généré en 1.66s.",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        },
+        {
+            "role": "user",
+            "content": "\"Quel a été le chiffre d'affaires en 2025 ?\""
+        },
+        {
+            "role": "assistant",
+            "content": "Non, il n'y a aucun chiffre d'affaires enregistré pour l'année 2025.",
+            "is_sql": true,
+            "query_sql": "SELECT ROUND(COALESCE(SUM(v.montant_ventes),0)::numeric,2) AS chiffre_affaires FROM ventes v JOIN commandes c ON v.id_commande = c.id_commande WHERE EXTRACT(YEAR FROM c.date_commande) = 2025",
+            "df_resultat": [
+                {
+                    "chiffre_affaires": 0.0
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.164s (génération: 1.88s). Commentaire généré en 1.66s.",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        },
+        {
+            "role": "user",
+            "content": "\"Comment les ventes ont-elles évolué mois par mois cette année ?\""
+        },
+        {
+            "role": "assistant",
+            "content": "Pouvez-vous préciser l'année pour laquelle vous souhaitez voir l'évolution mensuelle des ventes ?",
+            "is_sql": false,
+            "query_sql": null,
+            "df_resultat": [],
+            "analytics_text": "⚡ SQL généré en 2.19s.",
+            "status_ok": true,
+            "graphique_auto": "aucun"
+        },
+        {
+            "role": "user",
+            "content": "\"Comment les ventes ont-elles évolué mois par mois année 2022 ?\""
+        },
+        {
+            "role": "assistant",
+            "content": "Les ventes ont fluctué entre 19,23 M€ (février) et 21,27 M€ (mai), le pic étant en mai (21,27 M€) puis légèrement reparti en octobre (21,21 M€), le reste de l’année restant globalement stable autour de 20 M€.",
+            "is_sql": true,
+            "query_sql": "WITH ventes_mensuelles AS ( SELECT DATE_TRUNC('month', c.date_commande) AS mois, COALESCE(SUM(v.montant_ventes),0) AS chiffre_affaires FROM ventes v JOIN commandes c ON v.id_commande = c.id_commande WHERE EXTRACT(YEAR FROM c.date_commande) = 2022 GROUP BY mois ) SELECT TO_CHAR(mois, 'YYYY-MM') AS mois, ROUND(chiffre_affaires::numeric,2) AS chiffre_affaires FROM ventes_mensuelles ORDER BY mois",
+            "df_resultat": [
+                {
+                    "mois": "2022-01",
+                    "chiffre_affaires": 20463230.6
+                },
+                {
+                    "mois": "2022-02",
+                    "chiffre_affaires": 19226008.1
+                },
+                {
+                    "mois": "2022-03",
+                    "chiffre_affaires": 20730141.14
+                },
+                {
+                    "mois": "2022-04",
+                    "chiffre_affaires": 20681447.48
+                },
+                {
+                    "mois": "2022-05",
+                    "chiffre_affaires": 21273307.09
+                },
+                {
+                    "mois": "2022-06",
+                    "chiffre_affaires": 20148945.44
+                },
+                {
+                    "mois": "2022-07",
+                    "chiffre_affaires": 20252884.43
+                },
+                {
+                    "mois": "2022-08",
+                    "chiffre_affaires": 20357339.12
+                },
+                {
+                    "mois": "2022-09",
+                    "chiffre_affaires": 20483613.23
+                },
+                {
+                    "mois": "2022-10",
+                    "chiffre_affaires": 21205839.55
+                },
+                {
+                    "mois": "2022-11",
+                    "chiffre_affaires": 19857943.53
+                },
+                {
+                    "mois": "2022-12",
+                    "chiffre_affaires": 20716314.34
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 0.524s (génération: 2.98s). Commentaire généré en 2.83s.",
+            "status_ok": true,
+            "graphique_auto": "line"
+        },
+        {
+            "role": "user",
+            "content": "Quelle est l'évolution du chiffre d'affaires par mois sur les deux dernières années ?"
+        },
+        {
+            "role": "assistant",
+            "content": "Les données ne couvrent que l'année 2024 ; le chiffre d'affaires mensuel varie de 19,58 M€ en avril (minimum) à 21,16 M€ en janvier (maximum).",
+            "is_sql": true,
+            "query_sql": "WITH last_years AS (SELECT DISTINCT EXTRACT(YEAR FROM c.date_commande)::int AS yr FROM commandes c ORDER BY yr DESC LIMIT 2) SELECT EXTRACT(YEAR FROM c.date_commande)::int AS annee, EXTRACT(MONTH FROM c.date_commande)::int AS mois, ROUND(COALESCE(SUM(v.montant_ventes),0)::numeric,2) AS chiffre_affaires FROM ventes v JOIN commandes c ON v.id_commande = c.id_commande JOIN last_years ly ON EXTRACT(YEAR FROM c.date_commande)::int = ly.yr GROUP BY annee, mois ORDER BY annee, mois LIMIT 100",
+            "df_resultat": [
+                {
+                    "annee": 2024,
+                    "mois": 1,
+                    "chiffre_affaires": 21159348.18
+                },
+                {
+                    "annee": 2024,
+                    "mois": 2,
+                    "chiffre_affaires": 19952287.54
+                },
+                {
+                    "annee": 2024,
+                    "mois": 3,
+                    "chiffre_affaires": 21076924.92
+                },
+                {
+                    "annee": 2024,
+                    "mois": 4,
+                    "chiffre_affaires": 19584743.18
+                },
+                {
+                    "annee": 2024,
+                    "mois": 5,
+                    "chiffre_affaires": 20507464.03
+                },
+                {
+                    "annee": 2024,
+                    "mois": 6,
+                    "chiffre_affaires": 20461118.6
+                },
+                {
+                    "annee": 2024,
+                    "mois": 7,
+                    "chiffre_affaires": 20595272.91
+                },
+                {
+                    "annee": 2024,
+                    "mois": 8,
+                    "chiffre_affaires": 20874302.26
+                },
+                {
+                    "annee": 2024,
+                    "mois": 9,
+                    "chiffre_affaires": 19965818.92
+                },
+                {
+                    "annee": 2024,
+                    "mois": 10,
+                    "chiffre_affaires": 20304275.77
+                },
+                {
+                    "annee": 2024,
+                    "mois": 11,
+                    "chiffre_affaires": 19926211.16
+                },
+                {
+                    "annee": 2024,
+                    "mois": 12,
+                    "chiffre_affaires": 19884026.93
+                }
+            ],
+            "analytics_text": "⚡ SQL exécuté en 2.553s (génération: 3.14s). Commentaire généré en 2.12s.",
+            "status_ok": true,
+            "graphique_auto": "line"
+        }
+    ]
+}
